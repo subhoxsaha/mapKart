@@ -325,9 +325,9 @@ export default function MapClient() {
         if (!known.find(c => c.id === 'waterColor')) known.push({ id: 'waterColor', title: 'Water Color' });
         setCategories(known);
         setSelectedCats(new Set(known.map(c => c.id)));
-      } catch (e) {
+      } catch (e: any) {
         if (!active) return;
-        if (e.name === 'AbortError') return;
+        if (e?.name === 'AbortError') return;
         
         console.error('Fetch failed, using fallback:', e);
         setEvents(FALLBACK_EVENTS);

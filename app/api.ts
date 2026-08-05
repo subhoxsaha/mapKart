@@ -1,5 +1,3 @@
-import { EONETResponse, GeoJSONResponse } from './types';
-
 const BASE_URL = 'https://eonet.gsfc.nasa.gov/api/v3';
 
 export async function fetchEvents(params?: {
@@ -9,7 +7,7 @@ export async function fetchEvents(params?: {
   limit?: number;
   days?: number;
   bbox?: string;
-}): Promise<EONETResponse> {
+}): Promise<any> {
   const searchParams = new URLSearchParams();
   
   if (params?.category) searchParams.set('category', params.category);
@@ -34,7 +32,7 @@ export async function fetchEventsGeoJSON(params?: {
   limit?: number;
   days?: number;
   bbox?: string;
-}): Promise<GeoJSONResponse> {
+}): Promise<any> {
   const searchParams = new URLSearchParams();
   
   if (params?.category) searchParams.set('category', params.category);
