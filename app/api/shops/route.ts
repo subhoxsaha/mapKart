@@ -1,13 +1,18 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '../../lib/mongodb';
+import { INITIAL_SHOPS } from '../../data';
 
 export async function GET() {
   try {
     const db = await getDb();
     if (!db) {
-      return NextResponse.json({ success: false, shops: [], message: 'MongoDB not connected, fallback active' }, { status: 200 });
+      return NextResponse.json({ success: false, shops: INITIAL_SHOPS, message: 'MongoDB not connected, serving seeded shops' }, { status: 200 });
     }
-    const shops = await db.collection('shops').find({}).toArray();
+    let shops = await db.collection('shops').find({}).toArray();
+    if (shops.length === 0) {
+      await db.collection('shops').insertMany(INITIAL_SHOPS as any);
+      shops = INITIAL_SHOPS as any;
+    }
     return NextResponse.json({ success: true, shops });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
