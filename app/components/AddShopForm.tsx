@@ -1,12 +1,18 @@
 'use client';
 import { useState, useRef, useEffect } from 'react';
-import { X, MapPin, LocateFixed, Check, Image as ImageIcon, Upload, Trash2 } from 'lucide-react';
+import { X, MapPin, LocateFixed, Check, Image as ImageIcon, Upload, Trash2, Store, Plus, Package } from 'lucide-react';
 import { Shop, ShopCategory } from '../types';
 import { CATEGORY_META, saveShop, deleteShop } from '../data';
 import { getCategoryIcon } from './CategoryIcons';
 import DeleteConfirmModal from './DeleteConfirmModal';
 
-interface Props { sellerId: string; initialShop?: Shop; onClose: () => void; onCreated: (s: Shop) => void; onDeleteShop?: (id: string) => void; }
+interface Props {
+  sellerId: string;
+  initialShop?: Shop;
+  onClose: () => void;
+  onCreated: (s: Shop) => void;
+  onDeleteShop?: (id: string) => void;
+}
 
 const MINI_MAP_HTML = `<!DOCTYPE html>
 <html><head>
@@ -46,7 +52,7 @@ window.addEventListener('message', function(evt){
 const compressAndResizeImage = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = event => {
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
@@ -80,15 +86,22 @@ const compressAndResizeImage = (file: File): Promise<string> => {
       img.onerror = () => resolve(event.target?.result as string);
       img.src = event.target?.result as string;
     };
-    reader.onerror = (err) => reject(err);
+    reader.onerror = err => reject(err);
     reader.readAsDataURL(file);
   });
 };
 
-export default function AddShopForm({ sellerId, initialShop, onClose, onCreated, onDeleteShop }: Props) {
+export default function AddShopForm({
+  sellerId,
+  initialShop,
+  onClose,
+  onCreated,
+  onDeleteShop,
+}: Props) {
   const isEdit = !!initialShop;
   const [showConfirm, setShowConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     name: initialShop?.name || '',
     description: initialShop?.description || '',
@@ -102,13 +115,14 @@ export default function AddShopForm({ sellerId, initialShop, onClose, onCreated,
   const [products, setProducts] = useState(
     initialShop && initialShop.products.length > 0
       ? initialShop.products.map(p => ({
+          id: p.id,
           name: p.name,
           price: p.price.toString(),
           emoji: p.emoji || '📦',
           description: p.description || '',
           image: p.image || '',
         }))
-      : [{ name: '', price: '', emoji: '📦', description: '', image: '' }]
+      : [{ id: '', name: '', price: '', emoji: '📦', description: '', image: '' }]
   );
 
   const [locating, setLocating] = useState(false);
@@ -116,11 +130,16 @@ export default function AddShopForm({ sellerId, initialShop, onClose, onCreated,
 
   const set = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
-  const addProduct = () => setProducts(p => [...p, { name: '', price: '', emoji: '📦', description: '', image: '' }]);
+  const addProduct = () =>
+    setProducts(p => [...p, { id: '', name: '', price: '', emoji: '📦', description: '', image: '' }]);
   const removeProduct = (idx: number) => setProducts(p => p.filter((_, i) => i !== idx));
-  const setProd = (i: number, k: string, v: string) => setProducts(p => p.map((x, j) => j === i ? { ...x, [k]: v } : x));
+  const setProd = (i: number, k: string, v: string) =>
+    setProducts(p => p.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, callback: (base64: string) => void) => {
+  const handleFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    callback: (base64: string) => void
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
@@ -133,16 +152,17 @@ export default function AddShopForm({ sellerId, initialShop, onClose, onCreated,
     }
   };
 
-  // Set pin if editing
   useEffect(() => {
     if (initialShop?.lat && initialShop?.lng) {
       setTimeout(() => {
-        iframeRef.current?.contentWindow?.postMessage({ type: 'setPin', lat: initialShop.lat, lng: initialShop.lng }, '*');
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: 'setPin', lat: initialShop.lat, lng: initialShop.lng },
+          '*'
+        );
       }, 500);
     }
   }, [initialShop]);
 
-  // Listen to map click selection
   useEffect(() => {
     const handleMsg = (evt: MessageEvent) => {
       if (evt.data?.type === 'locationSelected') {
@@ -157,19 +177,23 @@ export default function AddShopForm({ sellerId, initialShop, onClose, onCreated,
 
   const reverseGeocode = async (lat: number, lng: number) => {
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`);
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`
+      );
       const data = await res.json();
       if (data.display_name) {
         setForm(p => ({ ...p, address: data.display_name }));
       }
-    } catch { /* silently fail */ }
+    } catch {
+      /* silently fail */
+    }
   };
 
   const locateMe = () => {
     if (!navigator.geolocation) return;
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      pos => {
         const lat = parseFloat(pos.coords.latitude.toFixed(6));
         const lng = parseFloat(pos.coords.longitude.toFixed(6));
         setForm(p => ({ ...p, lat: lat.toString(), lng: lng.toString() }));
@@ -184,180 +208,318 @@ export default function AddShopForm({ sellerId, initialShop, onClose, onCreated,
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name || !form.lat || !form.lng) return;
+    if (!form.name.trim() || !form.lat || !form.lng) return;
+    setSaving(true);
     const shop: Shop = {
-      id: initialShop?.id || ('s_' + Date.now()),
-      name: form.name,
-      description: form.description,
+      id: initialShop?.id || 's_' + Date.now(),
+      name: form.name.trim(),
+      description: form.description.trim(),
       category: form.category,
       lat: parseFloat(form.lat),
       lng: parseFloat(form.lng),
       sellerId: initialShop?.sellerId || sellerId,
       rating: initialShop?.rating || 4.8,
       emoji: CATEGORY_META[form.category].emoji,
-      address: form.address,
+      address: form.address.trim(),
       image: form.image || undefined,
-      products: products.filter(p => p.name && p.price).map((p, i) => ({
-        id: (initialShop?.products[i]?.id) || ('p_' + Date.now() + '_' + i),
-        name: p.name,
-        price: parseFloat(p.price),
-        description: p.description,
-        emoji: p.emoji,
-        image: p.image || undefined,
-      })),
+      products: products
+        .filter(p => p.name.trim() && p.price)
+        .map((p, i) => ({
+          id: p.id || initialShop?.products[i]?.id || 'p_' + Date.now() + '_' + i,
+          name: p.name.trim(),
+          price: parseFloat(p.price),
+          description: p.description.trim(),
+          emoji: p.emoji,
+          image: p.image || undefined,
+        })),
     };
     await saveShop(shop);
+    setSaving(false);
     onCreated(shop);
   };
 
   const cats = Object.entries(CATEGORY_META) as [ShopCategory, typeof CATEGORY_META[ShopCategory]][];
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-white rounded-3xl shadow-2xl w-[90vw] max-w-[520px] max-h-[88vh] flex flex-col animate-fade-in" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-center p-5 border-b border-slate-100">
-          <h2 className="text-lg font-bold font-[var(--font-syne)]">{isEdit ? '✏️ Edit Your Shop' : '🏪 Add Your Shop'}</h2>
-          <button onClick={onClose} className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400"><X className="w-4 h-4" /></button>
+    <div
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/45 backdrop-blur-sm p-3 animate-fade-in"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-3xl shadow-2xl w-full max-w-[560px] max-h-[90vh] flex flex-col overflow-hidden border border-slate-200/80"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex justify-between items-center p-5 border-b border-slate-100 bg-slate-50/70 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/20">
+              <Store className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold font-[var(--font-syne)] text-slate-900">
+                {isEdit ? 'Edit Storefront' : 'Launch a New Shop'}
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                {isEdit ? 'Update shop details, location pin, and catalog' : 'Pin your shop on the map & add products'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full hover:bg-slate-200/70 text-slate-400 transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        <form onSubmit={submit} className="flex-1 overflow-y-auto p-5 space-y-4">
-          {/* Shop Profile Picture (PFP) */}
-          <div>
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Shop Profile Picture (PFP)</label>
-            <div className="flex items-center gap-3">
-              <div className="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 shadow-inner">
+        {/* Form Body */}
+        <form onSubmit={submit} className="flex-1 overflow-y-auto p-5 space-y-5 bg-slate-50/40">
+          {/* Identity Section */}
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3.5 shadow-sm">
+            <label className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest block">
+              Storefront Identity
+            </label>
+
+            <div className="flex items-center gap-3.5">
+              <div className="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
                 {form.image ? (
-                  <img src={form.image} alt="Shop PFP" className="w-full h-full object-cover" />
+                  <img src={form.image} alt="Shop cover" className="w-full h-full object-cover" />
                 ) : (
                   <ImageIcon className="w-6 h-6 text-slate-400" />
                 )}
               </div>
-              <div className="flex-1 space-y-1.5">
-                <input value={form.image} onChange={e => set('image', e.target.value)} placeholder="Paste image URL..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:outline-none focus:border-blue-400" />
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold cursor-pointer transition border border-blue-200 shadow-sm">
-                  <Upload className="w-3.5 h-3.5" /> Upload File
-                  <input type="file" accept="image/*" className="hidden" onChange={e => handleFileUpload(e, base64 => set('image', base64))} />
+              <div className="flex-1 space-y-2">
+                <input
+                  value={form.image}
+                  onChange={e => set('image', e.target.value)}
+                  placeholder="Paste storefront image URL..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs focus:outline-none focus:bg-white focus:border-blue-500 transition"
+                />
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-bold cursor-pointer transition border border-blue-200/70">
+                  <Upload className="w-3.5 h-3.5" /> Upload Cover Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={e => handleFileUpload(e, base64 => set('image', base64))}
+                  />
                 </label>
               </div>
             </div>
+
+            <input
+              value={form.name}
+              onChange={e => set('name', e.target.value)}
+              placeholder="Shop Name *"
+              required
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 transition"
+            />
+
+            <textarea
+              value={form.description}
+              onChange={e => set('description', e.target.value)}
+              rows={2}
+              placeholder="Short description of what makes your shop special..."
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 resize-none transition"
+            />
           </div>
 
-          <input value={form.name} onChange={e => set('name', e.target.value)} placeholder="Shop Name *"
-            className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:border-blue-400" />
-          
-          <input value={form.description} onChange={e => set('description', e.target.value)} placeholder="Description"
-            className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:border-blue-400" />
-
-          {/* Category selection */}
-          <div>
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block mb-1.5">Category</label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {cats.map(([id, m]) => (
-                <button key={id} type="button" onClick={() => set('category', id)}
-                  className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold border transition ${form.category === id ? 'border-blue-500 bg-blue-50 text-blue-600' : 'border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
-                  {getCategoryIcon(id, "w-3.5 h-3.5")}
-                  <span>{m.label.split(' ')[0]}</span>
-                </button>
-              ))}
+          {/* Category Grid */}
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-2.5 shadow-sm">
+            <label className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest block">
+              Category
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {cats.map(([id, m]) => {
+                const active = form.category === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => set('category', id)}
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold border transition ${
+                      active
+                        ? 'text-white shadow-sm border-transparent'
+                        : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100'
+                    }`}
+                    style={
+                      active
+                        ? { backgroundColor: m.color, boxShadow: `0 4px 12px ${m.color}35` }
+                        : {}
+                    }
+                  >
+                    {getCategoryIcon(id, 'w-3.5 h-3.5')}
+                    <span>{m.label.split(' ')[0]}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Location Map Picker */}
-          <div>
-            <div className="flex justify-between items-center mb-1.5">
-              <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">Pin Shop Location on Map *</label>
-              <button type="button" onClick={locateMe} disabled={locating}
-                className="flex items-center gap-1 text-xs text-blue-600 font-semibold hover:underline disabled:opacity-50">
-                <LocateFixed className={`w-3.5 h-3.5 ${locating ? 'animate-spin' : ''}`} /> Detect Location
+          {/* Location Picker */}
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3 shadow-sm">
+            <div className="flex justify-between items-center">
+              <label className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest">
+                Map Pin & Address *
+              </label>
+              <button
+                type="button"
+                onClick={locateMe}
+                disabled={locating}
+                className="flex items-center gap-1 text-xs text-blue-600 font-bold hover:underline disabled:opacity-50"
+              >
+                <LocateFixed className={`w-3.5 h-3.5 ${locating ? 'animate-spin' : ''}`} />
+                {locating ? 'Locating...' : 'Use My GPS'}
               </button>
             </div>
 
             <div className="relative w-full h-44 rounded-2xl overflow-hidden border border-slate-200 shadow-inner">
-              <iframe ref={iframeRef} title="Location Picker" className="w-full h-full" frameBorder="0" srcDoc={MINI_MAP_HTML} />
+              <iframe
+                ref={iframeRef}
+                title="Location Picker"
+                className="w-full h-full"
+                frameBorder="0"
+                srcDoc={MINI_MAP_HTML}
+              />
               {!form.lat && (
                 <div className="absolute inset-0 bg-slate-900/10 pointer-events-none flex items-center justify-center">
-                  <span className="bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-full text-xs font-bold text-slate-700 shadow-md">
-                    📍 Click anywhere on map to drop pin
+                  <span className="bg-white/95 backdrop-blur-md px-3.5 py-1.5 rounded-full text-xs font-bold text-slate-700 shadow-md border border-slate-200">
+                    📍 Click map to drop shop pin
                   </span>
                 </div>
               )}
             </div>
 
-            {/* Coordinates status badge */}
-            <div className="mt-2 flex items-center justify-between text-xs px-1">
+            <div className="flex items-center justify-between text-xs px-0.5">
               {form.lat && form.lng ? (
-                <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                  <Check className="w-3.5 h-3.5" /> Coordinates: {form.lat}, {form.lng}
+                <span className="text-emerald-600 font-bold flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" /> Pinned at {form.lat}, {form.lng}
                 </span>
               ) : (
-                <span className="text-slate-400 italic">No coordinates selected yet</span>
+                <span className="text-slate-400 italic">Click on the map to select coordinates</span>
               )}
+            </div>
+
+            <div className="relative">
+              <MapPin className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
+              <textarea
+                value={form.address}
+                onChange={e => set('address', e.target.value)}
+                rows={2}
+                placeholder="Street address (auto-filled when you pin on map)"
+                className="w-full pl-9 pr-4 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm focus:outline-none focus:bg-white focus:border-blue-500 resize-none transition"
+              />
             </div>
           </div>
 
-          {/* Address 2-row textarea */}
-          <div className="relative">
-            <MapPin className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
-            <textarea value={form.address} onChange={e => set('address', e.target.value)} rows={2} placeholder="Address (auto-filled on map click or type manually)"
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:outline-none focus:border-blue-400 resize-none" />
-          </div>
+          {/* Products Section */}
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 space-y-3 shadow-sm">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[11px] font-extrabold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                <Package className="w-3.5 h-3.5 text-blue-500" /> Products ({products.length})
+              </h3>
+              <button
+                type="button"
+                onClick={addProduct}
+                className="flex items-center gap-1 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-xl transition border border-blue-200/60"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Item
+              </button>
+            </div>
 
-          {/* Products Section with Item Images */}
-          <div>
-            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Products & Item Images</h3>
             <div className="space-y-3">
               {products.map((p, i) => (
-                <div key={i} className="bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-2 relative group">
+                <div
+                  key={i}
+                  className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/80 space-y-2.5 relative"
+                >
                   {products.length > 1 && (
-                    <button type="button" onClick={() => removeProduct(i)} className="absolute right-2 top-2 p-1 text-slate-400 hover:text-red-500 transition">
+                    <button
+                      type="button"
+                      onClick={() => removeProduct(i)}
+                      className="absolute right-2.5 top-2.5 p-1 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition"
+                      aria-label="Remove product"
+                    >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  <div className="grid grid-cols-[1fr_4.5rem] gap-2 items-center pr-6">
-                    <input value={p.name} onChange={e => setProd(i, 'name', e.target.value)} placeholder="Product name"
-                      className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-blue-400" />
-                    <input value={p.price} onChange={e => setProd(i, 'price', e.target.value)} placeholder="Price $" type="number" step="0.01"
-                      className="px-2 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:border-blue-400" />
+
+                  <div className="grid grid-cols-[1fr_5.5rem] gap-2 items-center pr-7">
+                    <input
+                      value={p.name}
+                      onChange={e => setProd(i, 'name', e.target.value)}
+                      placeholder="Product name"
+                      className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-medium focus:outline-none focus:border-blue-500"
+                    />
+                    <input
+                      value={p.price}
+                      onChange={e => setProd(i, 'price', e.target.value)}
+                      placeholder="$ Price"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold focus:outline-none focus:border-blue-500"
+                    />
                   </div>
-                  
-                  {/* Product Item Image upload & preview */}
+
+                  <input
+                    value={p.description}
+                    onChange={e => setProd(i, 'description', e.target.value)}
+                    placeholder="Short item description (optional)"
+                    className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-blue-500"
+                  />
+
                   <div className="flex items-center gap-2">
-                    <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
                       {p.image ? (
                         <img src={p.image} alt="Item" className="w-full h-full object-cover" />
                       ) : (
                         <ImageIcon className="w-4 h-4 text-slate-400" />
                       )}
                     </div>
-                    <input value={p.image} onChange={e => setProd(i, 'image', e.target.value)} placeholder="Item image URL or upload →"
-                      className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-blue-400" />
-                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-blue-600 text-xs font-semibold cursor-pointer transition shadow-sm">
+                    <input
+                      value={p.image}
+                      onChange={e => setProd(i, 'image', e.target.value)}
+                      placeholder="Item image URL or upload →"
+                      className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-blue-500"
+                    />
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-blue-600 text-xs font-bold cursor-pointer transition shadow-sm shrink-0">
                       <Upload className="w-3.5 h-3.5" /> Upload
-                      <input type="file" accept="image/*" className="hidden" onChange={e => handleFileUpload(e, base64 => setProd(i, 'image', base64))} />
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={e => handleFileUpload(e, base64 => setProd(i, 'image', base64))}
+                      />
                     </label>
                   </div>
                 </div>
               ))}
             </div>
-            <button type="button" onClick={addProduct} className="text-blue-600 text-xs font-semibold hover:underline mt-2 inline-block">
-              + Add Product Item
-            </button>
-          </div>
-
-          <div className="flex gap-2 pt-2">
-            {isEdit && initialShop && (
-              <button type="button" onClick={() => setShowConfirm(true)}
-                className="px-4 py-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs transition border border-red-200 flex items-center gap-1.5 shrink-0">
-                <Trash2 className="w-4 h-4" /> Delete Shop
-              </button>
-            )}
-            <button type="submit" disabled={!form.name || !form.lat || !form.lng}
-              className="flex-1 py-3 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700 transition disabled:opacity-50 shadow-md shadow-blue-500/20">
-              {isEdit ? 'Save Changes' : 'Create Shop'}
-            </button>
           </div>
         </form>
+
+        {/* Sticky Footer */}
+        <div className="p-4 border-t border-slate-100 bg-white flex gap-2.5 shrink-0">
+          {isEdit && initialShop && (
+            <button
+              type="button"
+              onClick={() => setShowConfirm(true)}
+              className="px-4 py-3 rounded-2xl bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs transition border border-red-200 flex items-center gap-1.5 shrink-0"
+            >
+              <Trash2 className="w-4 h-4" /> Delete
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={submit as any}
+            disabled={saving || !form.name.trim() || !form.lat || !form.lng}
+            className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-sm font-bold transition disabled:opacity-50 shadow-lg shadow-blue-600/25"
+          >
+            {saving ? 'Saving...' : isEdit ? 'Save Shop Changes' : 'Publish Shop to Map'}
+          </button>
+        </div>
       </div>
 
       {showConfirm && initialShop && (
